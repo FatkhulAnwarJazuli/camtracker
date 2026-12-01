@@ -1,0 +1,328 @@
+import os
+import random
+import time
+import urllib.request
+
+import cv2
+import numpy as np
+import mediapipe as mp
+from mediapipe.tasks import python as mp_python
+from mediapipe.tasks.python import vision
+
+MODEL_PATH = "hand_landmarker.task"
+MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/"
+             "hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task")
+
+if not os.path.exists(MODEL_PATH):
+    print("Download model tangan...")
+    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+    print("Model selesai di-download.")
+
+# ================= PENGATURAN =================
+NUM_HANDS = 4        # maksimal tangan (4 = 2 orang bikin portal bareng)
+CONFIDENCE = 0.2     # makin kecil = makin sensitif
+HOLD = 0.3           # detik: tangan tetap "dianggap ada" walau sempat tidak terbaca
+SMOOTH = 0.5         # 0..1: makin kecil makin halus, tapi makin telat mengikuti
+MATCH_DIST = 0.2     # jarak maks (proporsi lebar layar) untuk dianggap tangan yang sama
+PAIR_DIST = 0.7      # jarak maks dua tangan (proporsi lebar layar) untuk jadi 1 portal
+MIN_AREA = 2500      # luas portal minimal (pixel^2). Di bawah ini = portal "tertutup"
+JEDA_GANTI = 0.4     # portal harus tertutup minimal sekian detik untuk ganti efek
+UJUNG_JARI = [4, 8, 12, 16, 20]
+
+options = vision.HandLandmarkerOptions(
+    base_options=mp_python.BaseOptions(model_asset_path=MODEL_PATH),
+    running_mode=vision.RunningMode.VIDEO,
+    num_hands=NUM_HANDS,
+    min_hand_detection_confidence=CONFIDENCE,
+    min_hand_presence_confidence=CONFIDENCE,
+    min_tracking_confidence=CONFIDENCE,
+)
+
+
+# ================= EFEK =================
+
+def efek_thermal(roi):
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    return cv2.applyColorMap(gray, cv2.COLORMAP_JET)
+
+
+def efek_bw(roi):
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    gray = cv2.convertScaleAbs(gray, alpha=1.4, beta=-30)
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+
+def efek_glitch(roi):
+    out = roi.copy()
+    h, w = out.shape[:2]
+    shift = max(3, w // 25)
+    b, g, r = cv2.split(out)
+    r = np.roll(r, shift, axis=1)
+    b = np.roll(b, -shift, axis=1)
+    out = cv2.merge([b, g, r])
+    for _ in range(random.randint(2, 6)):
+        y = random.randint(0, h - 1)
+        tebal = random.randint(2, max(3, h // 8))
+        dx = random.randint(-max(1, w // 6), max(1, w // 6))
+        out[y:y + tebal] = np.roll(out[y:y + tebal], dx, axis=1)
+    out[::3] = (out[::3] * 0.6).astype(np.uint8)
+    return out
+
+
+def efek_ungu(roi):
+    ungu = np.full_like(roi, (170, 20, 120))  # warna dalam format BGR
+    return cv2.addWeighted(roi, 0.4, ungu, 0.6, 0)
+
+
+def efek_negatif(roi):
+    return cv2.bitwise_not(roi)
+
+
+def efek_pixel(roi):
+    h, w = roi.shape[:2]
+    kecil = cv2.resize(roi, (max(1, w // 12), max(1, h // 12)), interpolation=cv2.INTER_LINEAR)
+    return cv2.resize(kecil, (w, h), interpolation=cv2.INTER_NEAREST)
+
+
+EFEK = [
+    ("Thermal", efek_thermal),
+    ("Hitam-Putih", efek_bw),
+    ("Glitch", efek_glitch),
+    ("Ungu", efek_ungu),
+    ("Negatif", efek_negatif),
+    ("Pixel", efek_pixel),
+]
+
+BENTUK = {"p": "Portal 2 Tangan", "j": "Ujung Jari"}
+
+
+# ================= TRACKING =================
+
+tracks = []  # tiap tangan: {"pts": 21 titik, "sisi": Left/Right, "seen": waktu terakhir terlihat}
+
+
+def update_tracks(result, w, h, now):
+    deteksi = []
+    for i, hand in enumerate(result.hand_landmarks):
+        pts = np.array([[lm.x * w, lm.y * h] for lm in hand], dtype=np.float32)
+        sisi = result.handedness[i][0].category_name if result.handedness else "Left"
+        deteksi.append((pts, sisi))
+
+    dipakai = set()
+    for pts, sisi in deteksi:
+        best, best_d = None, MATCH_DIST * w
+        for t in tracks:
+            if id(t) in dipakai:
+                continue
+            d = np.linalg.norm(t["pts"][0] - pts[0])
+            if d < best_d:
+                best, best_d = t, d
+        if best is None:
+            t = {"pts": pts, "sisi": sisi, "seen": now}
+            tracks.append(t)
+            dipakai.add(id(t))
+        else:
+            best["pts"] = SMOOTH * pts + (1 - SMOOTH) * best["pts"]
+            best["sisi"] = sisi
+            best["seen"] = now
+            dipakai.add(id(best))
+
+    tracks[:] = [t for t in tracks if now - t["seen"] <= HOLD]
+
+
+def pasangkan_tangan(tracks, w):
+    """Pasangkan tangan jadi portal.
+    Cari kombinasi dengan jumlah portal terbanyak, lalu yang total jaraknya paling kecil.
+    Pasangan kiri+kanan lebih diutamakan daripada kiri+kiri / kanan+kanan."""
+    n = len(tracks)
+    maks = PAIR_DIST * w
+
+    def biaya(i, j):
+        a, b = tracks[i], tracks[j]
+        d = float(np.linalg.norm(a["pts"][9] - b["pts"][9]))
+        if d > maks:
+            return None
+        return d + (0 if a["sisi"] != b["sisi"] else 0.5 * w)
+
+    terbaik = [0, 0.0, []]  # jumlah pasangan, total biaya, daftar pasangan
+
+    def cari(sisa, pasangan, total):
+        if (len(pasangan) > terbaik[0]) or (len(pasangan) == terbaik[0] and total < terbaik[1]):
+            terbaik[:] = [len(pasangan), total, list(pasangan)]
+        if len(sisa) < 2:
+            return
+        i, lain = sisa[0], sisa[1:]
+        cari(lain, pasangan, total)  # tangan i tidak dipasangkan
+        for j in lain:
+            c = biaya(i, j)
+            if c is not None:
+                cari([k for k in lain if k != j], pasangan + [(i, j)], total + c)
+
+    cari(list(range(n)), [], 0.0)
+
+    hasil = []
+    for i, j in terbaik[2]:
+        a, b = tracks[i], tracks[j]
+        if a["pts"][0][0] > b["pts"][0][0]:  # a = tangan yang di kiri layar
+            a, b = b, a
+        hasil.append((a, b))
+    return hasil
+
+
+def luas_portal(poly):
+    # pakai convex hull supaya portal "silang" (bentuk pita) tetap terhitung luasnya
+    return cv2.contourArea(cv2.convexHull(poly.astype(np.float32)))
+
+
+def polygon_portal(a, b):
+    # urutan sudut: jempol kiri -> telunjuk kiri -> telunjuk kanan -> jempol kanan
+    return np.array([a["pts"][4], a["pts"][8], b["pts"][8], b["pts"][4]], dtype=np.int32)
+
+
+# ================= MENGGAMBAR =================
+
+def tempel_efek(frame, asli, mask, fungsi):
+    x, y, bw, bh = cv2.boundingRect(mask)
+    if bw == 0 or bh == 0:
+        return
+    hasil = fungsi(asli[y:y + bh, x:x + bw])
+    m = mask[y:y + bh, x:x + bw] > 0
+    frame[y:y + bh, x:x + bw][m] = hasil[m]
+
+
+def gambar_sudut(img, x1, y1, x2, y2, warna=(255, 255, 255)):
+    cv2.rectangle(img, (x1, y1), (x2, y2), warna, 1)
+    p = max(6, min(x2 - x1, y2 - y1) // 5)
+    t = 2
+    cv2.line(img, (x1, y1), (x1 + p, y1), warna, t); cv2.line(img, (x1, y1), (x1, y1 + p), warna, t)
+    cv2.line(img, (x2, y1), (x2 - p, y1), warna, t); cv2.line(img, (x2, y1), (x2, y1 + p), warna, t)
+    cv2.line(img, (x1, y2), (x1 + p, y2), warna, t); cv2.line(img, (x1, y2), (x1, y2 - p), warna, t)
+    cv2.line(img, (x2, y2), (x2 - p, y2), warna, t); cv2.line(img, (x2, y2), (x2, y2 - p), warna, t)
+
+
+def gambar_portal(frame, tracks, idx_efek):
+    """Return True kalau ada minimal 1 portal yang terbuka."""
+    h, w = frame.shape[:2]
+    nama, fungsi = EFEK[idx_efek]
+    asli = frame.copy()
+    mask = np.zeros((h, w), np.uint8)
+    polys = []
+
+    for a, b in pasangkan_tangan(tracks, w):
+        poly = polygon_portal(a, b)
+        if luas_portal(poly) < MIN_AREA:
+            continue  # jari dirapatkan = portal tertutup
+        cv2.fillPoly(mask, [poly], 255)
+        polys.append(poly)
+
+    tempel_efek(frame, asli, mask, fungsi)
+
+    for poly in polys:
+        cv2.polylines(frame, [poly], True, (255, 255, 255), 1, cv2.LINE_AA)
+        for p in poly:
+            cv2.circle(frame, tuple(int(v) for v in p), 4, (255, 255, 255), -1, cv2.LINE_AA)
+        atas = poly[np.argmin(poly[:, 1])]
+        cv2.putText(frame, f"PORTAL: {nama.upper()}", (int(atas[0]) - 40, max(15, int(atas[1]) - 12)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+
+    # titik ujung jari untuk tangan yang belum punya pasangan
+    for t in tracks:
+        for i in (4, 8):
+            cv2.circle(frame, tuple(int(v) for v in t["pts"][i]), 4, (255, 255, 255), -1, cv2.LINE_AA)
+
+    return len(polys) > 0
+
+
+def gambar_ujung_jari(frame, tracks, idx_efek):
+    h, w = frame.shape[:2]
+    nama, fungsi = EFEK[idx_efek]
+    asli = frame.copy()
+    mask = np.zeros((h, w), np.uint8)
+    kotak = []
+    for t in tracks:
+        pts = t["pts"]
+        s = float(np.clip(np.linalg.norm(pts[0] - pts[9]) * 0.3, 18, 60))
+        for i in UJUNG_JARI:
+            cx, cy = pts[i]
+            x1, y1 = int(max(0, cx - s)), int(max(0, cy - s))
+            x2, y2 = int(min(w - 1, cx + s)), int(min(h - 1, cy + s))
+            if x2 - x1 > 4 and y2 - y1 > 4:
+                cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
+                kotak.append((x1, y1, x2, y2))
+    tempel_efek(frame, asli, mask, fungsi)
+    for k in kotak:
+        gambar_sudut(frame, *k)
+    return len(kotak) > 0
+
+
+# ================= PROGRAM UTAMA =================
+
+if __name__ == "__main__":
+    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+
+    start = time.time()
+    prev = start
+    last_ts = -1
+    fps = 0
+    idx_efek = len(EFEK) - 1   # supaya portal pertama yang terbuka = efek nomor 1
+    bentuk = "p"
+    terakhir_terbuka = 0.0
+    sedang_terbuka = False
+
+    print("Kotak: P = portal 2 tangan, J = ujung jari")
+    print("Efek : 1 thermal, 2 hitam-putih, 3 glitch, 4 ungu, 5 negatif, 6 pixel")
+    print("Mode portal: rapatkan jari (tutup portal) lalu buka lagi = ganti efek")
+    print("Q = keluar")
+
+    with vision.HandLandmarker.create_from_options(options) as landmarker:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frame = cv2.flip(frame, 1)
+            h, w = frame.shape[:2]
+
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            ts = max(int((time.time() - start) * 1000), last_ts + 1)
+            last_ts = ts
+            result = landmarker.detect_for_video(mp_image, ts)
+
+            now = time.time()
+            update_tracks(result, w, h, now)
+
+            if bentuk == "p":
+                # cek dulu apakah portal baru dibuka setelah tertutup cukup lama -> ganti efek
+                ada_pasangan = any(
+                    luas_portal(polygon_portal(a, b)) >= MIN_AREA
+                    for a, b in pasangkan_tangan(tracks, w))
+                if ada_pasangan and not sedang_terbuka and now - terakhir_terbuka > JEDA_GANTI:
+                    idx_efek = (idx_efek + 1) % len(EFEK)
+                terbuka = gambar_portal(frame, tracks, idx_efek)
+            else:
+                terbuka = gambar_ujung_jari(frame, tracks, idx_efek)
+
+            if terbuka:
+                terakhir_terbuka = now
+            sedang_terbuka = terbuka
+
+            fps = 0.9 * fps + 0.1 * (1 / max(now - prev, 1e-6))
+            prev = now
+            info = f"FPS: {fps:.0f} | {BENTUK[bentuk]} | Efek: {EFEK[idx_efek][0]}"
+            cv2.putText(frame, info, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+
+            cv2.imshow("Tegoer Sapa - Cam Tracker", frame)
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
+                break
+            k = chr(key).lower()
+            if k in "123456":
+                idx_efek = int(k) - 1
+            elif k in BENTUK:
+                bentuk = k
+
+    cap.release()
+    cv2.destroyAllWindows()
