@@ -1,3 +1,4 @@
+import itertools
 import os
 import random
 import time
@@ -37,7 +38,10 @@ SMOOTH = 0.5         # 0..1: makin kecil makin halus, tapi makin telat mengikuti
 MATCH_DIST = 0.2     # jarak maks (proporsi lebar layar) untuk dianggap tangan yang sama
 PAIR_DIST = 0.7      # jarak maks dua tangan (proporsi lebar layar) untuk jadi 1 portal
 MIN_AREA = 2500      # luas portal minimal (pixel^2). Di bawah ini = portal "tertutup"
-JEDA_GANTI = 0.4     # portal harus tertutup minimal sekian detik untuk ganti efek
+JEDA_GANTI = 0.4     # portal harus tertutup minimal sekian detik untuk ganti efek (per portal)
+PORTAL_MATCH = 0.3   # jarak maks titik tengah portal (proporsi lebar layar) untuk dianggap portal yang sama
+PORTAL_HOLD = 1.0    # detik: portal tetap diingat walau tangannya sempat hilang (harus > JEDA_GANTI)
+LENGKET = 0.15       # bonus (proporsi lebar layar) supaya pasangan tangan lama tidak gampang bertukar
 UJUNG_JARI = [4, 8, 12, 16, 20]
 JUMLAH_BINTANG = 350 # efek galaxy
 
@@ -185,7 +189,8 @@ BENTUK = {"p": "Portal 2 Tangan", "j": "Ujung Jari"}
 
 # ================= TRACKING =================
 
-tracks = []  # tiap tangan: {"pts": 21 titik, "sisi": Left/Right, "seen": waktu terakhir terlihat}
+tracks = []  # tiap tangan: {"id", "pts": 21 titik, "sisi": Left/Right, "seen": waktu terakhir terlihat}
+_nomor_tangan = itertools.count(1)
 
 
 def update_tracks(result, w, h, now):
@@ -205,7 +210,7 @@ def update_tracks(result, w, h, now):
             if d < best_d:
                 best, best_d = t, d
         if best is None:
-            t = {"pts": pts, "sisi": sisi, "seen": now}
+            t = {"id": next(_nomor_tangan), "pts": pts, "sisi": sisi, "seen": now}
             tracks.append(t)
             dipakai.add(id(t))
         else:
@@ -217,10 +222,11 @@ def update_tracks(result, w, h, now):
     tracks[:] = [t for t in tracks if now - t["seen"] <= HOLD]
 
 
-def pasangkan_tangan(tracks, w):
+def pasangkan_tangan(tracks, w, pasangan_lama=()):
     """Pasangkan tangan jadi portal.
     Cari kombinasi dengan jumlah portal terbanyak, lalu yang total jaraknya paling kecil.
-    Pasangan kiri+kanan lebih diutamakan daripada kiri+kiri / kanan+kanan."""
+    Pasangan kiri+kanan lebih diutamakan daripada kiri+kiri / kanan+kanan.
+    pasangan_lama: kumpulan frozenset id tangan yang sebelumnya sudah jadi portal (diutamakan)."""
     n = len(tracks)
     maks = PAIR_DIST * w
 
@@ -229,7 +235,10 @@ def pasangkan_tangan(tracks, w):
         d = float(np.linalg.norm(a["pts"][9] - b["pts"][9]))
         if d > maks:
             return None
-        return d + (0 if a["sisi"] != b["sisi"] else 0.5 * w)
+        c = d + (0 if a["sisi"] != b["sisi"] else 0.5 * w)
+        if frozenset((a["id"], b["id"])) in pasangan_lama:
+            c -= LENGKET * w  # pasangan lama dipertahankan
+        return c
 
     terbaik = [0, 0.0, []]  # jumlah pasangan, total biaya, daftar pasangan
 
@@ -266,6 +275,111 @@ def polygon_portal(a, b):
     return np.array([a["pts"][4], a["pts"][8], b["pts"][8], b["pts"][4]], dtype=np.int32)
 
 
+# ================= PORTAL (efek per portal) =================
+
+portals = []  # tiap portal: lihat buat_portal()
+_nomor_portal = itertools.count(1)
+
+
+def efek_awal_baru(mulai):
+    """Efek untuk portal baru: yang belum dipakai portal lain, dicari mulai dari `mulai`.
+    Kalau semua sudah terpakai, ambil yang paling sedikit dipakai."""
+    jumlah = [0] * len(EFEK)
+    for p in portals:
+        jumlah[p["efek"]] += 1
+    urutan = [(mulai + k) % len(EFEK) for k in range(len(EFEK))]
+    return min(urutan, key=lambda i: jumlah[i])  # min() ambil yang pertama kalau seri
+
+
+def buat_portal(kunci, pusat, now, mulai):
+    p = {
+        "id": next(_nomor_portal),
+        "efek": efek_awal_baru(mulai),
+        "tangan": kunci,            # frozenset id 2 tangan pembentuknya
+        "pusat": pusat,
+        "terbuka": False,           # status frame sebelumnya
+        "pernah_terbuka": False,    # buka pertama kali tidak mengganti efek
+        "terakhir_terbuka": 0.0,
+        "pilih_manual": False,      # efek dipilih lewat keyboard saat portal tertutup
+        "seen": now,
+    }
+    portals.append(p)
+    return p
+
+
+def update_portals(tracks, w, now, mulai):
+    """Cocokkan pasangan tangan frame ini dengan portal yang sudah ada, lalu atur ganti efek
+    per portal. Return daftar (portal, poly, terbuka) untuk portal yang terlihat frame ini."""
+    pasangan_lama = {p["tangan"] for p in portals}
+    calon = []
+    for a, b in pasangkan_tangan(tracks, w, pasangan_lama):
+        poly = polygon_portal(a, b)
+        calon.append({
+            "kunci": frozenset((a["id"], b["id"])),
+            "pusat": (a["pts"][9] + b["pts"][9]) / 2,
+            "poly": poly,
+            "terbuka": luas_portal(poly) >= MIN_AREA,
+            "portal": None,
+        })
+
+    # 1) cocok lewat pasangan tangan yang sama
+    dipakai = set()
+    for c in calon:
+        for p in portals:
+            if p["id"] not in dipakai and p["tangan"] == c["kunci"]:
+                c["portal"] = p
+                dipakai.add(p["id"])
+                break
+
+    # 2) cadangan: cocok lewat titik tengah terdekat (tangan sempat hilang lalu dapat id baru)
+    jarak = []
+    for ci, c in enumerate(calon):
+        if c["portal"] is not None:
+            continue
+        for p in portals:
+            if p["id"] in dipakai:
+                continue
+            d = float(np.linalg.norm(p["pusat"] - c["pusat"]))
+            if d < PORTAL_MATCH * w:
+                jarak.append((d, ci, p))
+    for d, ci, p in sorted(jarak, key=lambda x: x[0]):
+        c = calon[ci]
+        if c["portal"] is None and p["id"] not in dipakai:
+            c["portal"] = p
+            dipakai.add(p["id"])
+
+    # 3) sisanya = portal baru
+    for c in calon:
+        if c["portal"] is None:
+            c["portal"] = buat_portal(c["kunci"], c["pusat"], now, mulai)
+            dipakai.add(c["portal"]["id"])
+
+    # atur ganti efek per portal
+    hasil = []
+    for c in calon:
+        p = c["portal"]
+        p["tangan"] = c["kunci"]
+        p["pusat"] = c["pusat"]
+        p["seen"] = now
+        if c["terbuka"] and not p["terbuka"]:  # portal ini baru dibuka
+            if p["pilih_manual"]:
+                p["pilih_manual"] = False      # pakai efek pilihan keyboard
+            elif p["pernah_terbuka"] and now - p["terakhir_terbuka"] > JEDA_GANTI:
+                p["efek"] = (p["efek"] + 1) % len(EFEK)
+            p["pernah_terbuka"] = True
+        if c["terbuka"]:
+            p["terakhir_terbuka"] = now
+        p["terbuka"] = c["terbuka"]
+        hasil.append((p, c["poly"], c["terbuka"]))
+
+    # portal yang tidak terlihat dianggap tertutup; lupakan kalau sudah terlalu lama
+    for p in portals:
+        if p["id"] not in dipakai:
+            p["terbuka"] = False
+    portals[:] = [p for p in portals if now - p["seen"] <= PORTAL_HOLD]
+    return hasil
+
+
 # ================= MENGGAMBAR =================
 
 def tempel_efek(frame, asli, mask, fungsi):
@@ -287,29 +401,24 @@ def gambar_sudut(img, x1, y1, x2, y2, warna=(255, 255, 255)):
     cv2.line(img, (x2, y2), (x2 - p, y2), warna, t); cv2.line(img, (x2, y2), (x2, y2 - p), warna, t)
 
 
-def gambar_portal(frame, tracks, idx_efek):
-    """Return True kalau ada minimal 1 portal yang terbuka."""
+def gambar_portal(frame, tracks, aktif):
+    """aktif = hasil update_portals(). Tiap portal terbuka memakai efeknya sendiri."""
     h, w = frame.shape[:2]
-    nama, fungsi = EFEK[idx_efek]
     asli = frame.copy()
-    mask = np.zeros((h, w), np.uint8)
-    polys = []
+    terbuka_semua = [(p, poly) for p, poly, terbuka in aktif if terbuka]  # tertutup = tidak digambar
 
-    for a, b in pasangkan_tangan(tracks, w):
-        poly = polygon_portal(a, b)
-        if luas_portal(poly) < MIN_AREA:
-            continue  # jari dirapatkan = portal tertutup
+    for p, poly in terbuka_semua:
+        mask = np.zeros((h, w), np.uint8)
         cv2.fillPoly(mask, [poly], 255)
-        polys.append(poly)
+        tempel_efek(frame, asli, mask, EFEK[p["efek"]][1])
 
-    tempel_efek(frame, asli, mask, fungsi)
-
-    for poly in polys:
+    for p, poly in terbuka_semua:
         cv2.polylines(frame, [poly], True, (255, 255, 255), 1, cv2.LINE_AA)
-        for p in poly:
-            cv2.circle(frame, tuple(int(v) for v in p), 4, (255, 255, 255), -1, cv2.LINE_AA)
+        for titik in poly:
+            cv2.circle(frame, tuple(int(v) for v in titik), 4, (255, 255, 255), -1, cv2.LINE_AA)
         atas = poly[np.argmin(poly[:, 1])]
-        cv2.putText(frame, f"PORTAL: {nama.upper()}", (int(atas[0]) - 40, max(15, int(atas[1]) - 12)),
+        label = f"P{p['id']}: {EFEK[p['efek']][0].upper()}"
+        cv2.putText(frame, label, (int(atas[0]) - 40, max(15, int(atas[1]) - 12)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
 
     # titik ujung jari untuk tangan yang belum punya pasangan
@@ -317,7 +426,7 @@ def gambar_portal(frame, tracks, idx_efek):
         for i in (4, 8):
             cv2.circle(frame, tuple(int(v) for v in t["pts"][i]), 4, (255, 255, 255), -1, cv2.LINE_AA)
 
-    return len(polys) > 0
+    return len(terbuka_semua) > 0
 
 
 def gambar_ujung_jari(frame, tracks, idx_efek):
@@ -357,16 +466,14 @@ if __name__ == "__main__":
     prev = start
     last_ts = -1
     fps = 0
-    idx_efek = len(EFEK) - 1   # supaya portal pertama yang terbuka = efek nomor 1
+    idx_efek = 0   # efek mode ujung jari, sekaligus titik mulai efek untuk portal baru
     bentuk = "p"
-    terakhir_terbuka = 0.0
-    sedang_terbuka = False
-    pilih_manual = False   # True = efek baru dipilih lewat keyboard, jangan diganti otomatis
 
     print("Kotak: P = portal 2 tangan, J = ujung jari")
     print("Efek : 1 thermal, 2 hitam-putih, 3 glitch, 4 ungu, 5 negatif, 6 pixel, 7 galaxy")
     print("I = galaxy di badan <-> galaxy di latar belakang")
-    print("Mode portal: rapatkan jari (tutup portal) lalu buka lagi = ganti efek")
+    print("Mode portal: rapatkan jari (tutup portal) lalu buka lagi = ganti efek portal itu saja")
+    print("Tombol 1-7 di mode portal mengganti efek semua portal")
     print("Q = keluar")
 
     galaksi = None
@@ -389,9 +496,16 @@ if __name__ == "__main__":
             now = time.time()
             update_tracks(result, w, h, now)
 
+            # mode portal: cocokkan portal & atur ganti efek per portal
+            aktif = update_portals(tracks, w, now, idx_efek) if bentuk == "p" else []
+
             # efek galaxy: pisahkan badan dari latar (hanya kalau sedang dipakai, biar hemat)
+            if bentuk == "p":
+                pakai_galaxy = any(EFEK[p["efek"]][0] == "Galaxy" and terbuka for p, _, terbuka in aktif)
+            else:
+                pakai_galaxy = EFEK[idx_efek][0] == "Galaxy" and bool(tracks)
             GALAXY["orang"] = None
-            if EFEK[idx_efek][0] == "Galaxy" and tracks:
+            if pakai_galaxy:
                 if galaksi is None or (galaksi.w, galaksi.h) != (w, h):
                     galaksi = Galaksi(w, h)
                 seg = segmenter.segment_for_video(mp_image, ts)
@@ -399,26 +513,18 @@ if __name__ == "__main__":
                 GALAXY["langit"] = galaksi.render(now - start)
 
             if bentuk == "p":
-                # cek dulu apakah portal baru dibuka setelah tertutup cukup lama -> ganti efek
-                ada_pasangan = any(
-                    luas_portal(polygon_portal(a, b)) >= MIN_AREA
-                    for a, b in pasangkan_tangan(tracks, w))
-                if ada_pasangan and not sedang_terbuka and now - terakhir_terbuka > JEDA_GANTI:
-                    if pilih_manual:
-                        pilih_manual = False  # pakai efek pilihan keyboard
-                    else:
-                        idx_efek = (idx_efek + 1) % len(EFEK)
-                terbuka = gambar_portal(frame, tracks, idx_efek)
+                gambar_portal(frame, tracks, aktif)
             else:
-                terbuka = gambar_ujung_jari(frame, tracks, idx_efek)
-
-            if terbuka:
-                terakhir_terbuka = now
-            sedang_terbuka = terbuka
+                gambar_ujung_jari(frame, tracks, idx_efek)
 
             fps = 0.9 * fps + 0.1 * (1 / max(now - prev, 1e-6))
             prev = now
-            info = f"FPS: {fps:.0f} | {BENTUK[bentuk]} | Efek: {EFEK[idx_efek][0]}"
+            if bentuk == "p" and aktif:
+                daftar = " | ".join(f"P{p['id']}: {EFEK[p['efek']][0]}"
+                                    for p, _, _ in sorted(aktif, key=lambda x: x[0]["id"]))
+            else:
+                daftar = f"Efek: {EFEK[idx_efek][0]}"
+            info = f"FPS: {fps:.0f} | {BENTUK[bentuk]} | {daftar}"
             cv2.putText(frame, info, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
 
             cv2.imshow("Tegoer Sapa - Cam Tracker", frame)
@@ -428,7 +534,9 @@ if __name__ == "__main__":
             k = chr(key).lower()
             if k in "1234567":
                 idx_efek = int(k) - 1
-                pilih_manual = not sedang_terbuka  # portal tertutup -> tahan pilihan ini
+                for p in portals:
+                    p["efek"] = idx_efek
+                    p["pilih_manual"] = not p["terbuka"]  # portal tertutup -> tahan pilihan ini
             elif k == "i":
                 BALIK_MASK = not BALIK_MASK
             elif k in BENTUK:
