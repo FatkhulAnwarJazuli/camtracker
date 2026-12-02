@@ -15,7 +15,8 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/"
 
 if not os.path.exists(MODEL_PATH):
     print("Download model tangan...")
-    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH + ".part")
+    os.replace(MODEL_PATH + ".part", MODEL_PATH)  # baru dipakai kalau download selesai
     print("Model selesai di-download.")
 
 options = vision.HandLandmarkerOptions(
@@ -90,6 +91,9 @@ def gambar_sudut(img, x1, y1, x2, y2, warna=(255, 255, 255)):
 # ================= PROGRAM UTAMA =================
 
 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+if not cap.isOpened():
+    print("Webcam tidak terbaca! Tutup aplikasi lain yang sedang memakai kamera.")
+    raise SystemExit
 cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
 cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)

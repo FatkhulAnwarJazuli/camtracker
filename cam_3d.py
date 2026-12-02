@@ -15,7 +15,8 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/"
 
 if not os.path.exists(MODEL_PATH):
     print("Download model tangan...")
-    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH + ".part")
+    os.replace(MODEL_PATH + ".part", MODEL_PATH)  # baru dipakai kalau download selesai
     print("Model selesai di-download.")
 
 # ================= PENGATURAN =================
@@ -341,6 +342,9 @@ def ease_out_back(k):
 
 if __name__ == "__main__":
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    if not cap.isOpened():
+        print("Webcam tidak terbaca! Tutup aplikasi lain yang sedang memakai kamera.")
+        raise SystemExit
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
@@ -352,6 +356,7 @@ if __name__ == "__main__":
     idx = len(OBJEK) - 1
     terakhir_tampil = 0.0
     sedang_tampil = False
+    pilih_manual = False   # True = objek baru dipilih lewat keyboard, jangan diganti otomatis
     muncul_sejak = 0.0
     pakai_kubus = True
     pakai_titik = True
@@ -380,7 +385,10 @@ if __name__ == "__main__":
 
             tampil = len(posisi) > 0
             if tampil and not sedang_tampil and now - terakhir_tampil > JEDA_GANTI:
-                idx = (idx + 1) % len(OBJEK)
+                if pilih_manual:
+                    pilih_manual = False  # pakai objek pilihan keyboard
+                else:
+                    idx = (idx + 1) % len(OBJEK)
                 muncul_sejak = now
             if tampil:
                 terakhir_tampil = now
@@ -426,6 +434,7 @@ if __name__ == "__main__":
             k = chr(key).lower()
             if k in "1234":
                 idx = int(k) - 1
+                pilih_manual = not sedang_tampil  # objek tersembunyi -> tahan pilihan ini
                 muncul_sejak = now
             elif k == "b":
                 pakai_kubus = not pakai_kubus

@@ -15,7 +15,8 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/"
 
 if not os.path.exists(MODEL_PATH):
     print("Download model tangan...")
-    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH + ".part")
+    os.replace(MODEL_PATH + ".part", MODEL_PATH)  # baru dipakai kalau download selesai
     print("Model selesai di-download.")
 
 SEG_PATH = "selfie_segmenter_landscape.tflite"
@@ -24,7 +25,8 @@ SEG_URL = ("https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Sel
 
 if not os.path.exists(SEG_PATH):
     print("Download model pemisah badan...")
-    urllib.request.urlretrieve(SEG_URL, SEG_PATH)
+    urllib.request.urlretrieve(SEG_URL, SEG_PATH + ".part")
+    os.replace(SEG_PATH + ".part", SEG_PATH)  # baru dipakai kalau download selesai
     print("Model selesai di-download.")
 
 # ================= PENGATURAN =================
@@ -344,6 +346,9 @@ def gambar_ujung_jari(frame, tracks, idx_efek):
 
 if __name__ == "__main__":
     cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    if not cap.isOpened():
+        print("Webcam tidak terbaca! Tutup aplikasi lain yang sedang memakai kamera.")
+        raise SystemExit
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
@@ -356,6 +361,7 @@ if __name__ == "__main__":
     bentuk = "p"
     terakhir_terbuka = 0.0
     sedang_terbuka = False
+    pilih_manual = False   # True = efek baru dipilih lewat keyboard, jangan diganti otomatis
 
     print("Kotak: P = portal 2 tangan, J = ujung jari")
     print("Efek : 1 thermal, 2 hitam-putih, 3 glitch, 4 ungu, 5 negatif, 6 pixel, 7 galaxy")
@@ -398,7 +404,10 @@ if __name__ == "__main__":
                     luas_portal(polygon_portal(a, b)) >= MIN_AREA
                     for a, b in pasangkan_tangan(tracks, w))
                 if ada_pasangan and not sedang_terbuka and now - terakhir_terbuka > JEDA_GANTI:
-                    idx_efek = (idx_efek + 1) % len(EFEK)
+                    if pilih_manual:
+                        pilih_manual = False  # pakai efek pilihan keyboard
+                    else:
+                        idx_efek = (idx_efek + 1) % len(EFEK)
                 terbuka = gambar_portal(frame, tracks, idx_efek)
             else:
                 terbuka = gambar_ujung_jari(frame, tracks, idx_efek)
@@ -419,6 +428,7 @@ if __name__ == "__main__":
             k = chr(key).lower()
             if k in "1234567":
                 idx_efek = int(k) - 1
+                pilih_manual = not sedang_terbuka  # portal tertutup -> tahan pilihan ini
             elif k == "i":
                 BALIK_MASK = not BALIK_MASK
             elif k in BENTUK:
