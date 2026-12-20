@@ -1,64 +1,86 @@
-# CLAUDE.md
+# AR Photobooth (camtracker)
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Jasa photobooth AR untuk acara: tamu memunculkan efek dan objek 3D dengan gerakan tangan, berfoto tanpa
+menyentuh apa pun, lalu membawa pulang strip cetak + soft file. Dijalankan berdua dengan dua laptop,
+tanpa bilik (open-air). Nama brand BELUM ditentukan: selalu pakai teks pengganti "NAMA BRAND" dan ambil
+dari pengaturan, jangan ditulis mati di kode.
 
-Proyek webcam hand tracking: tangan dideteksi dengan MediaPipe, lalu efek visual (thermal, glitch, galaxy, dll.) ditempel ke area tangan secara real-time dengan OpenCV. Nama jendela: "Tegoer Sapa - Cam Tracker".
+## Cara bekerja dengan pemilik project
+- Selalu pakai **Bahasa Indonesia** yang sederhana. Pemilik masih belajar Python: jelaskan pelan-pelan,
+  satu langkah per waktu, sertakan perintah yang bisa langsung disalin.
+- Jangan merombak banyak hal sekaligus. Ubah sedikit, jalankan, cek, lalu lanjut.
+- Kamera/webcam dan gestur tangan TIDAK bisa kamu lihat. Untuk bagian itu, minta pemilik mencoba lalu
+  menceritakan hasilnya. Logika non-kamera (template, simpan file, antrean) boleh dites dengan data simulasi.
+- Pengaturan yang sering berubah taruh di file JSON (acara.json, tema.json), bukan di kode.
+- Jangan menghapus file eksperimen lama tanpa izin.
 
-## Menjalankan
+## Lingkungan
+- Windows 11, PowerShell di terminal VS Code. Folder project: `D:\OmniPlus\camtracker`.
+- Python 3.12 di venv: `venv\Scripts\activate` (kalau error "running scripts is disabled":
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`).
+- Library: opencv-python, mediapipe (1.5.x, **Tasks API**: `mediapipe.tasks.python.vision.HandLandmarker`,
+  tidak ada `mp.solutions`), pillow. Python 3.15 juga terpasang di laptop tapi TIDAK dipakai (MediaPipe
+  belum mendukung).
+- Model: `hand_landmarker.task` (ada di folder, di-download otomatis kalau hilang).
 
-```
-venv\Scripts\python cam_tracker_v4.py      # program utama
-venv\Scripts\python test_webcam.py         # cek webcam & versi library
-```
-
-- Python 3.12, dependensi di `requirements.txt` (`mediapipe`, `numpy`, `opencv-contrib-python`).
-- Model (`hand_landmarker.task`, `selfie_segmenter_landscape.tflite`) di-download otomatis saat program pertama jalan, dan tidak masuk git (`.gitignore`).
-- Windows: webcam dibuka dengan `cv2.CAP_DSHOW`.
+## Peralatan
+- Laptop gaming (milik teman): stasiun kamera, layar menghadap tamu.
+- Laptop Axioo (milik pemilik): stasiun meja cetak, tersambung ke printer.
+- Webcam EMEET SmartCam C60E 4K, dipakai di 1920x1080. Sudut pandang ~73 derajat: rombongan berdiri 1,5-2 m.
+- Printer Canon PIXMA E410 (cartridge PG-47 + CL-57/CL-57S), TIDAK bisa borderless.
+  Margin cetak: atas 3 mm, bawah 16,7 mm, kiri/kanan 3,4 mm. Kertas foto glossy **A4**. Paper cutter.
+- Dua laptop tersambung lewat hotspot HP (folder bersama Windows), tanpa butuh internet.
+- Ring light wajib: deteksi tangan sangat bergantung pada cahaya.
 
 ## File
+- `photobooth.py` : program kamera utama (TAHAP 1, versi terbaru). Pakai ini.
+- `acara.json` : pengaturan per acara (dibuat otomatis): nama_acara, nama_brand, tema, link_drive,
+  folder_hasil, kamera_index, resolusi, hitung_mundur, jumlah_foto, lama_review, suara, simpan_cermin.
+- `tema/<nama>/tema.json` (+ opsional `bingkai_strip.png` 600x1636 transparan, `sambutan.png`).
+- `suara/*.wav` : bip, bip_akhir, jepret, sukses (dibuat otomatis, bisa diganti).
+- Eksperimen lama (referensi saja): `test_webcam.py`, `deteksi_tangan.py`, `efek_kotak.py`,
+  `cam_tracker_v2/v3/v4.py`, `cam_3d.py`.
 
-| File | Isi |
-|---|---|
-| `cam_tracker_v4.py` | **Versi aktif.** Mode portal 2 tangan (P) & ujung jari (J), 7 efek, efek per portal |
-| `cam_3d.py` | Program terpisah: objek 3D mini (kristal, planet, dll.) yang dikendalikan tangan |
-| `cam_tracker_v2.py`, `cam_tracker_v3.py`, `efek_kotak.py`, `deteksi_tangan.py` | Versi lama / latihan. Jangan diubah kecuali diminta |
+## Rancangan yang sudah disepakati
+**Alur tamu:** bayar ke pemandu -> layar sambutan ("Angkat tangan untuk mulai!") -> main efek ->
+acungkan JEMPOL ~0,8 dtk (atau operator tekan SPASI) -> hitung mundur 8 dtk (bunyi bip; efek bisa diganti sampai 2 dtk terakhir) x 3 foto ->
+review strip (operator: R = foto ulang, ENTER = simpan, otomatis simpan setelah 6 dtk) -> "Terima kasih,
+ambil di meja cetak" -> kembali.
+**Rencana berikutnya:** setelah 3 foto, tamu memilih bingkai dengan mengayunkan tangan kiri/kanan,
+jempol untuk memilih, timeout -> bingkai bawaan.
 
-Setiap skrip berdiri sendiri (tidak saling import), jadi kode download model & tracking memang terduplikasi.
+**Efek & tema:** semua visual dalam folder tema (default, natal, ...). Mode PORTAL (bingkai di antara
+jempol & telunjuk dua tangan, isi filter: Thermal, Hitam-Putih, Glitch, Ungu, Negatif, Pixel) dan mode 3D
+(objek melayang di atas telapak / di antara dua tangan: Kristal, Planet, Pulau, Kopi; mesin 3D buatan
+sendiri dengan numpy + OpenCV). Tamu ganti efek dengan tutup-buka portal / genggam-buka tangan;
+operator lewat tombol angka. Versi tema berikutnya: objek 2D PNG di tangan, gambar latar di dalam portal,
+objek 3D dari file .obj, efek salju.
 
-## Struktur `cam_tracker_v4.py`
+**Layar tamu:** Bahasa Indonesia, pakai suara, TIDAK ada slideshow foto tamu lain. Petunjuk di layar tidak
+ikut tercetak.
 
-Dibagi per bagian dengan komentar `# ===== ... =====`:
-PENGATURAN (konstanta yang bisa diubah) → EFEK → TRACKING → PORTAL → MENGGAMBAR → PROGRAM UTAMA.
+**Cetak:** strip 50,8 x 138,6 mm = **600 x 1636 px (300 dpi)**. Satu A4 = 4 kolom x 2 baris = 8 strip =
+4 sesi (tiap sesi 2 strip identik). Satu lembar hanya masuk printer sekali. Isi strip: 3 foto, nama acara
+(maks 2 baris), tanggal + nomor sesi (#023), nama brand, QR soft file.
 
-- **Tracking tangan**: `update_tracks()` menyimpan tiap tangan sebagai dict dengan `id` tetap; tangan dianggap masih ada selama `HOLD` detik.
-- **Portal**: `pasangkan_tangan()` memasangkan tangan; `update_portals()` mencocokkan portal antar frame (lewat id tangan, cadangan lewat titik tengah) dan mengatur ganti efek per portal (`JEDA_GANTI`, `PORTAL_HOLD`).
-- **Efek**: fungsi `efek_xxx(roi, area=None)` yang menerima potongan gambar BGR dan mengembalikan gambar berukuran sama.
+**Output program kamera:** `<folder_hasil>/<slug nama acara>/sesi_NNN.jpg` (strip), `mentah/sesi_NNN_k.jpg`,
+dan `sesi_NNN.json` yang ditulis PALING AKHIR (tanda sesi lengkap). Semua ditulis atomik (file .tmp lalu
+os.replace). Gagal tulis -> folder `hasil_foto_cadangan`.
 
-Alur satu frame di loop utama:
-`cap.read` → `flip` → `landmarker.detect_for_video` → `update_tracks` → `update_portals` (mode P) → segmentasi badan (hanya kalau Galaxy sedang dipakai) → `gambar_portal` / `gambar_ujung_jari` → teks info → baca tombol.
+**Meja cetak (laptop Axioo):** antrean sesi bergambar kecil; Cetak / Gabung dengan sesi berikutnya /
+Cetak ulang / Cetak sekarang walau A4 belum penuh. Laporan otomatis per acara (jumlah sesi, lembar,
+cetak ulang/tambahan).
 
-State bersama disimpan di variabel global modul: `tracks`, `portals`, `GALAXY` (diisi loop utama, dibaca `efek_galaxy`), dan `BALIK_MASK`. Karena itu `efek_galaxy` hanya bekerja kalau loop utama sudah mengisi `GALAXY` di frame yang sama.
+**Soft file:** Google Drive for Desktop di Axioo menyinkronkan folder hasil; satu folder per acara,
+"siapa pun yang punya link bisa melihat"; QR link folder di strip + papan meja; tamu cari nomor sesinya.
 
-Mengimpor `cam_tracker_v4` dari skrip lain aman (loop utama ada di `if __name__ == "__main__"`), tapi kode download model di bagian atas tetap ikut jalan.
+**Peran:** pemandu (teman, depan, laptop gaming): bayaran, jelaskan cara main, antrean, keputusan foto
+ulang. Operator cetak (pemilik, belakang, Axioo): cetak, potong, soft file, laporan.
 
-## Aturan penting
-
-- **Menambah efek** harus mengubah 4 tempat sekaligus: fungsi `efek_xxx`, daftar `EFEK`, tombol angka di loop utama (`if k in "1234567"`), dan teks bantuan `print("Efek : ...")`.
-- Warna OpenCV dalam format **BGR**, bukan RGB.
-- Frame di-flip (`cv2.flip(frame, 1)`) supaya seperti cermin, jadi "kiri layar" = kiri dari sudut pandang pengguna.
-- MediaPipe mode VIDEO butuh timestamp yang selalu naik (`ts = max(..., last_ts + 1)`), jangan dihapus.
-- Ini program real-time: hindari pekerjaan berat per frame (loop Python per piksel, alokasi besar berulang). Perhatikan FPS.
-- Konstanta baru taruh di bagian PENGATURAN dengan komentar penjelasan.
-
-## Gaya
-
-- Nama variabel, komentar, teks di layar, dan pesan commit memakai **bahasa Indonesia** (contoh: `tangan`, `terbuka`, `efek_awal_baru`).
-- Pengguna masih belajar: jelaskan perubahan dengan bahasa sederhana.
-- Pesan commit: huruf kecil, singkat, bahasa Indonesia (contoh: `perbaiki 3 bug: ...`).
-
-## Pengujian
-
-Tidak ada test suite, dan Claude tidak bisa memakai webcam pengguna.
-- Selalu cek sintaks: `venv\Scripts\python -m py_compile cam_tracker_v4.py`.
-- Logika tracking/portal diuji dengan tangan simulasi: `import cam_tracker_v4 as m`, buat dict tangan (`id`, `pts` 21×2 float32, `sisi`, `seen`), lalu panggil `m.update_portals(tracks, 640, waktu, 0)` berulang dengan waktu yang dinaikkan. Jalankan dengan `venv\Scripts\python -I skrip.py` setelah menambahkan `C:\camtracker` ke `sys.path`. Simpan skrip uji di scratchpad, bukan di repo.
-- Uji visual (efek, FPS) hanya bisa dilakukan pengguna dengan webcam — minta pengguna mencoba.
+## Tahap pengerjaan
+1. Program kamera versi baru (acara.json, tema, sambutan, hitung mundur 8 dtk, suara, strip A4, nomor
+   sesi, QR, foto ulang). **Status: kode jadi, sedang dites pemilik di webcam.**
+2. Pilih bingkai dengan ayunan tangan + tema Natal (bingkai, sambutan, objek, latar portal).
+3. Program meja cetak di Axioo (antrean, susun A4 sesuai margin E410, cetak, laporan).
+4. Sambungan dua laptop (folder bersama via hotspot), Google Drive for Desktop, QR.
+5. Kemas program kamera jadi .exe (PyInstaller) + gladi bersih satu acara penuh.

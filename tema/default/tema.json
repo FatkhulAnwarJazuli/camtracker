@@ -1,0 +1,42 @@
+{
+  "nama": "Default",
+  "mode_awal": "portal",
+  "efek_portal": [
+    "Thermal",
+    "Hitam-Putih",
+    "Glitch",
+    "Ungu",
+    "Negatif",
+    "Pixel"
+  ],
+  "objek_3d": [
+    "Kristal",
+    "Planet",
+    "Pulau",
+    "Kopi"
+  ],
+  "teks_sambutan": "Angkat tangan untuk mulai!",
+  "warna_latar_strip": "#FFFFFF",
+  "warna_teks_strip": "#282828",
+  "slot_foto": [
+    [
+      24,
+      24,
+      552,
+      414
+    ],
+    [
+      24,
+      454,
+      552,
+      414
+    ],
+    [
+      24,
+      884,
+      552,
+      414
+    ]
+  ],
+  "catatan": "Ukuran strip 600 x 1636 piksel. bingkai_strip.png (opsional) = PNG transparan seukuran strip, ditumpuk di atas foto. sambutan.png (opsional) = latar layar sambutan. slot_foto = [x, y, lebar, tinggi] tiap foto di strip."
+}
