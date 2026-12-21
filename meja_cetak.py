@@ -234,6 +234,27 @@ def rekap(acara, sesi, catatan):
           f"(lembar yang dicetak sebelum penuh 4 sesi)")
 
 
+class GagalCetak(Exception):
+    """Lembar gagal dibuat atau dicetak. Sesi TIDAK dicatat (tetap di antrean)."""
+
+
+def cetak_sesi(acara, folder, sesi, nomor, catatan):
+    """Buat lembar -> kirim ke printer -> catat. Dipakai baris perintah DAN jendela meja cetak.
+    Return (path lembar, path pdf atau None). Kalau gagal: GagalCetak."""
+    try:
+        path = buat_lembar(folder, sesi, nomor, catatan)
+    except (ValueError, OSError) as e:
+        raise GagalCetak(f"Gagal membuat lembar: {e}") from e
+    printer = muat_laptop(acara)["printer"]
+    pdf = os.path.abspath(path[:-4] + ".pdf") if "pdf" in (printer or "").lower() else None
+    try:
+        printer = cetak(path, printer, f"{acara['nama_acara']} - {os.path.basename(path)}", pdf)
+    except Exception as e:  # error printer bisa bermacam-macam (pywin32, driver, kertas)
+        raise GagalCetak(f"GAGAL MENCETAK ke {printer or 'printer bawaan'}: {e}") from e
+    catat_lembar(folder, catatan, path, nomor, printer)
+    return path, pdf
+
+
 # ===================================================================
 #                              MAIN
 # ===================================================================
@@ -286,22 +307,13 @@ def main():
             print(f"Sesi tidak ditemukan: {daftar_nomor(hilang)}")
             return
 
+    print(f"Mencetak {daftar_nomor(nomor)} ...")
     try:
-        path = buat_lembar(folder, sesi, nomor, catatan)
-    except (ValueError, OSError) as e:
-        print(f"Gagal membuat lembar: {e}")
-        return
-
-    printer = muat_laptop(acara)["printer"]
-    pdf = os.path.abspath(path[:-4] + ".pdf") if "pdf" in (printer or "").lower() else None
-    print(f"Mencetak {daftar_nomor(nomor)} ke printer {printer or '(bawaan Windows)'} ...")
-    try:
-        printer = cetak(path, printer, f"{acara['nama_acara']} - {os.path.basename(path)}", pdf)
-    except Exception as e:  # error printer bisa bermacam-macam (pywin32, driver, kertas)
-        print(f"[!] GAGAL MENCETAK: {e}")
+        path, pdf = cetak_sesi(acara, folder, sesi, nomor, catatan)
+    except GagalCetak as e:
+        print(f"[!] {e}")
         print("    Sesi ini TIDAK dicatat dan tetap di antrean. Cek printer, lalu jalankan lagi.")
         return
-    catat_lembar(folder, catatan, path, nomor, printer)
 
     ulang = catatan["lembar"][-1]["ulang"]
     print(f"Acara  : {acara['nama_acara']}")
