@@ -85,8 +85,12 @@ ulang. Operator cetak (pemilik, belakang, Axioo): cetak, potong, soft file, lapo
 
 ## Tahap pengerjaan
 1. Program kamera versi baru (acara.json, tema, sambutan, hitung mundur 8 dtk, suara, strip A4, nomor
-   sesi, QR, foto ulang). **Status: kode jadi, sedang dites pemilik di webcam.**
+   sesi, QR, foto ulang). **Status (21-12-2026): jalan di kamera laptop.** Sisa: tes EMEET + ring light +
+   laptop gaming. Belum diputuskan: petunjuk "pegang objek di depan dada" (objek 3D menutupi wajah).
 2. Pilih bingkai dengan ayunan tangan + tema Natal (bingkai, sambutan, objek, latar portal).
 3. Program meja cetak di Axioo (antrean, susun A4 sesuai margin E410, cetak, laporan).
+   **Status (21-12-2026):** `jendela_cetak.py` (antrean bergambar, tombol cetak/sekarang/terpilih) dan
+   `meja_cetak.py` (CLI + rekap) jalan, dites ke "Microsoft Print to PDF". Sisa: tes Canon E410 sungguhan
+   (HVS dulu: cek posisi/margin, lalu kertas foto: warna & kualitas driver), tombol laporan akhir acara.
 4. Sambungan dua laptop (folder bersama via hotspot), Google Drive for Desktop, QR.
 5. Kemas program kamera jadi .exe (PyInstaller) + gladi bersih satu acara penuh.
