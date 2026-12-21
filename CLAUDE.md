@@ -35,7 +35,7 @@ dari pengaturan, jangan ditulis mati di kode.
 ## File
 - `photobooth.py` : program kamera utama (TAHAP 1, versi terbaru). Pakai ini.
 - `acara.json` : pengaturan per acara (dibuat otomatis): nama_acara, nama_brand, tema, link_drive,
-  folder_hasil, kamera_index, resolusi, hitung_mundur, jumlah_foto, lama_review, suara, simpan_cermin.
+  folder_hasil, kamera_index, resolusi, hitung_mundur, jumlah_foto, lama_review, suara, simpan_cermin, kubus_3d, titik_tangan.
 - `tema/<nama>/tema.json` (+ opsional `bingkai_strip.png` 600x1636 transparan, `sambutan.png`).
 - `suara/*.wav` : bip, bip_akhir, jepret, sukses (dibuat otomatis, bisa diganti).
 - Eksperimen lama (referensi saja): `test_webcam.py`, `deteksi_tangan.py`, `efek_kotak.py`,

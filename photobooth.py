@@ -14,7 +14,8 @@ Tombol operator:
   SPASI  mulai sesi foto              R      foto ulang (saat review)
   ENTER  simpan sekarang (saat review) F      layar penuh on/off
   M      ganti mode PORTAL / 3D        1-9    pilih efek / objek
-  B      kubus 3D on/off               H      titik sendi tangan on/off
+  B      kubus kawat 3D on/off         H      titik merah tangan on/off
+         (bawaannya diatur di acara.json: kubus_3d, titik_tangan)
   S      suara on/off                  D      info debug (FPS)
   Q/ESC  keluar
 """
@@ -62,6 +63,8 @@ PENGATURAN_BAWAAN = {
     "lama_review": 6,
     "suara": True,
     "simpan_cermin": False,
+    "kubus_3d": False,       # kotak kawat putih di sekitar objek 3D (ikut tercetak)
+    "titik_tangan": True,    # titik merah sendi tangan di mode 3D (hanya di layar)
 }
 
 
@@ -967,8 +970,8 @@ class Photobooth:
         self.idx_efek = 0
         self.idx_objek = 0
         self.sudah_tampil = False            # portal/objek pertama tidak langsung mengganti efek
-        self.pakai_kubus = True
-        self.pakai_titik = True
+        self.pakai_kubus = bool(acara["kubus_3d"])
+        self.pakai_titik = bool(acara["titik_tangan"])
         self.suara = bool(acara["suara"])
         self.debug = False
         # ganti efek/objek dengan buka-tutup
@@ -1259,8 +1262,10 @@ class Photobooth:
                 self.muncul_sejak = now
         elif k == "b":
             self.pakai_kubus = not self.pakai_kubus
+            self.tampilkan_pesan(f"Kubus kawat {'ON' if self.pakai_kubus else 'OFF'}", now, 1.5)
         elif k == "h":
             self.pakai_titik = not self.pakai_titik
+            self.tampilkan_pesan(f"Titik tangan {'ON' if self.pakai_titik else 'OFF'}", now, 1.5)
         elif k == "s":
             self.suara = not self.suara
             self.tampilkan_pesan(f"Suara {'ON' if self.suara else 'OFF'}", now, 1.5)
