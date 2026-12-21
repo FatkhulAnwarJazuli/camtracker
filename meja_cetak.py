@@ -1,6 +1,6 @@
 """
-MEJA CETAK (tahap 3) - langkah 1: susun strip ke satu lembar A4
-================================================================
+MEJA CETAK (tahap 3): susun strip ke lembar A4, cetak, catat
+============================================================
 Dijalankan di laptop meja cetak. Membaca sesi dari folder hasil acara (lihat acara.json),
 lalu menyusun maksimal 4 sesi ke satu lembar A4:
 
@@ -12,14 +12,15 @@ lalu menyusun maksimal 4 sesi ke satu lembar A4:
     | #001 | #002 | #003 | #004 |
     +------+------+------+------+
 
-Hasilnya disimpan sebagai gambar di  <folder acara>/lembar/  (belum dikirim ke printer),
-dan dicatat di  <folder acara>/catatan_cetak.json  (dasar antrean dan rekap).
+Lembar disimpan sebagai gambar di  <folder acara>/lembar/ , dikirim ke printer dengan ukuran asli,
+lalu (kalau printer menerimanya) dicatat di  <folder acara>/catatan_cetak.json  (dasar antrean dan rekap).
 
 Cara pakai:
     python meja_cetak.py            -> 4 sesi tertua yang belum dicetak (menunggu kalau belum ada 4)
     python meja_cetak.py sekarang   -> sesi yang menunggu, walau belum 4
     python meja_cetak.py 2 5        -> sesi tertentu (cetak ulang / tambahan)
     python meja_cetak.py rekap      -> ringkasan acara
+    python meja_cetak.py printer    -> daftar printer (pilihan printer ada di laptop.json)
 """
 import json
 import os
@@ -133,23 +134,107 @@ def daftar_nomor(nomor):
 
 
 def buat_lembar(folder, sesi, nomor, catatan):
-    """Susun, simpan, lalu catat. Return path lembar."""
+    """Susun dan simpan gambar lembar (BELUM dicatat). Return path lembar."""
     lembar = susun_a4([sesi[n] for n in nomor])
     no = len(catatan["lembar"]) + 1
     os.makedirs(os.path.join(folder, "lembar"), exist_ok=True)
     nama = f"lembar_{no:03d}_sesi_" + "-".join(f"{n:03d}" for n in nomor) + ".jpg"
     path = os.path.join(folder, "lembar", nama)
     simpan_lembar(path, lembar)
+    return path
+
+
+def catat_lembar(folder, catatan, path, nomor, printer):
+    """Catat lembar yang SUDAH diterima printer."""
     lama = sudah_dicetak(catatan)
     catatan["lembar"].append({
-        "no": no,
-        "file": nama,
+        "no": len(catatan["lembar"]) + 1,
+        "file": os.path.basename(path),
         "sesi": list(nomor),
         "ulang": [n for n in nomor if n in lama],
+        "printer": printer,
         "waktu": datetime.now().isoformat(timespec="seconds"),
     })
-    _tulis_json(os.path.join(folder, "catatan_cetak.json"), catatan)  # ditulis setelah gambar jadi
-    return path
+    _tulis_json(os.path.join(folder, "catatan_cetak.json"), catatan)
+
+
+# ===================================================================
+#                    PRINTER (Windows, lewat pywin32)
+# ===================================================================
+# Pengaturan khusus laptop ini (beda tiap laptop, tidak ikut Git): laptop.json
+PENGATURAN_LAPTOP = {
+    "printer": "",  # nama printer persis seperti di Windows. Kosong = printer bawaan Windows
+}
+
+
+def muat_laptop(path="laptop.json"):
+    data = dict(PENGATURAN_LAPTOP)
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data.update(json.load(fh))
+        except (OSError, ValueError) as e:
+            print(f"[!] laptop.json tidak bisa dibaca ({e}). Memakai printer bawaan Windows.")
+    else:
+        _tulis_json(path, PENGATURAN_LAPTOP)
+        print("[i] laptop.json dibuat. Isi nama printer di situ (lihat: python meja_cetak.py printer).")
+    return data
+
+
+def daftar_printer():
+    import win32print
+    jenis = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
+    return [p[2] for p in win32print.EnumPrinters(jenis)], win32print.GetDefaultPrinter()
+
+
+def cetak(path_gambar, nama_printer, judul, simpan_pdf=None):
+    """Kirim lembar ke printer dengan UKURAN ASLI (tidak diperbesar/diperkecil). Return nama printer.
+    simpan_pdf: khusus printer PDF, langsung simpan ke file ini tanpa jendela 'Save As'."""
+    import win32con
+    import win32gui
+    import win32print
+    import win32ui
+    from PIL import ImageWin
+
+    nama = nama_printer or win32print.GetDefaultPrinter()
+    h = win32print.OpenPrinter(nama)
+    try:
+        dm = win32print.GetPrinter(h, 2)["pDevMode"]
+    finally:
+        win32print.ClosePrinter(h)
+    dm.PaperSize = win32con.DMPAPER_A4
+    dm.Orientation = win32con.DMORIENT_PORTRAIT
+    dm.Fields |= win32con.DM_PAPERSIZE | win32con.DM_ORIENTATION
+
+    dc = win32ui.CreateDCFromHandle(win32gui.CreateDC("WINSPOOL", nama, dm))
+    try:
+        dpi_x, dpi_y = dc.GetDeviceCaps(win32con.LOGPIXELSX), dc.GetDeviceCaps(win32con.LOGPIXELSY)
+        kertas_w = dc.GetDeviceCaps(win32con.PHYSICALWIDTH) / dpi_x * 25.4
+        kertas_h = dc.GetDeviceCaps(win32con.PHYSICALHEIGHT) / dpi_y * 25.4
+        if abs(kertas_w - 210) > 2 or abs(kertas_h - 297) > 2:
+            raise ValueError(f"printer memakai kertas {kertas_w:.0f} x {kertas_h:.0f} mm, bukan A4")
+        # titik (0,0) printer = pojok area cetak, BUKAN pojok kertas. Geser gambar sebesar margin printer.
+        off_x = dc.GetDeviceCaps(win32con.PHYSICALOFFSETX)
+        off_y = dc.GetDeviceCaps(win32con.PHYSICALOFFSETY)
+        if off_x > MARGIN_KIRI * dpi_x / DPI + 2 or off_y > MARGIN_ATAS * dpi_y / DPI + 2:
+            print(f"[!] Margin printer ({off_x / dpi_x * 25.4:.1f} x {off_y / dpi_y * 25.4:.1f} mm) lebih besar "
+                  f"dari perkiraan. Pinggir strip bisa terpotong.")
+
+        gambar = Image.open(path_gambar).convert("RGB")
+        lebar = round(gambar.width * dpi_x / DPI)
+        tinggi = round(gambar.height * dpi_y / DPI)
+        dc.StartDoc(judul, simpan_pdf) if simpan_pdf else dc.StartDoc(judul)
+        try:
+            dc.StartPage()
+            ImageWin.Dib(gambar).draw(dc.GetHandleOutput(), (-off_x, -off_y, lebar - off_x, tinggi - off_y))
+            dc.EndPage()
+            dc.EndDoc()
+        except Exception:
+            dc.AbortDoc()
+            raise
+    finally:
+        dc.DeleteDC()
+    return nama
 
 
 def rekap(acara, sesi, catatan):
@@ -184,6 +269,14 @@ def main():
     if perintah == ["rekap"]:
         rekap(acara, sesi, catatan)
         return
+    if perintah == ["printer"]:
+        semua, bawaan = daftar_printer()
+        print("Printer yang terpasang di laptop ini:")
+        for p in semua:
+            print(f"  - {p}" + ("   (bawaan Windows)" if p == bawaan else ""))
+        print(f'Printer yang dipakai sekarang: {muat_laptop()["printer"] or bawaan}')
+        print('Untuk mengganti, salin namanya ke laptop.json, contoh:  "printer": "Canon E410 series"')
+        return
     if not sesi:
         print(f"Belum ada sesi di {os.path.abspath(folder)}")
         return
@@ -215,10 +308,24 @@ def main():
     except (ValueError, OSError) as e:
         print(f"Gagal membuat lembar: {e}")
         return
+
+    printer = muat_laptop()["printer"]
+    pdf = os.path.abspath(path[:-4] + ".pdf") if "pdf" in (printer or "").lower() else None
+    print(f"Mencetak {daftar_nomor(nomor)} ke printer {printer or '(bawaan Windows)'} ...")
+    try:
+        printer = cetak(path, printer, f"{acara['nama_acara']} - {os.path.basename(path)}", pdf)
+    except Exception as e:  # error printer bisa bermacam-macam (pywin32, driver, kertas)
+        print(f"[!] GAGAL MENCETAK: {e}")
+        print("    Sesi ini TIDAK dicatat dan tetap di antrean. Cek printer, lalu jalankan lagi.")
+        return
+    catat_lembar(folder, catatan, path, nomor, printer)
+
     ulang = catatan["lembar"][-1]["ulang"]
     print(f"Acara  : {acara['nama_acara']}")
     print(f"Sesi   : {daftar_nomor(nomor)}" + (f"   (cetak ulang: {daftar_nomor(ulang)})" if ulang else ""))
     print(f"Lembar : {os.path.abspath(path)}")
+    if pdf:
+        print(f"PDF    : {pdf}")
     sisa = sorted(set(sesi) - sudah_dicetak(catatan))
     if sisa:
         print(f"Masih menunggu: {daftar_nomor(sisa)}")

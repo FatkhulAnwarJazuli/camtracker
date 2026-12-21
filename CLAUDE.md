@@ -26,6 +26,9 @@ dari pengaturan, jangan ditulis mati di kode.
 ## Peralatan
 - Laptop gaming (milik teman): stasiun kamera, layar menghadap tamu.
 - Laptop Axioo (milik pemilik): stasiun meja cetak, tersambung ke printer.
+- **Peran laptop fleksibel** (keputusan 21-12-2026): KEDUA laptop harus bisa menjadi stasiun kamera MAUPUN
+  meja cetak (cadangan kalau satu bermasalah). Jangan menulis mati nama laptop, printer, atau path; pengaturan
+  khusus laptop dipisah dari acara.json.
 - Webcam EMEET SmartCam C60E 4K, dipakai di 1920x1080. Sudut pandang ~73 derajat: rombongan berdiri 1,5-2 m.
 - Printer Canon PIXMA E410 (cartridge PG-47 + CL-57/CL-57S), TIDAK bisa borderless.
   Margin cetak: atas 3 mm, bawah 16,7 mm, kiri/kanan 3,4 mm. Kertas foto glossy **A4**. Paper cutter.

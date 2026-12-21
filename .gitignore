@@ -7,3 +7,5 @@ __pycache__/
 # foto tamu: jangan pernah masuk Git
 hasil_foto/
 hasil_foto_cadangan/
+# pengaturan khusus tiap laptop (nama printer, dll.)
+laptop.json

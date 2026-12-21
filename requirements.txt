@@ -4,3 +4,5 @@ mediapipe==1.2.3
 numpy==2.5.5
 # cv2 (OpenCV) - versi contrib karena ini yang dibutuhkan mediapipe
 opencv-contrib-python==5.1.0.95
+# mengirim lembar ke printer Windows (meja_cetak.py)
+pywin32==312
