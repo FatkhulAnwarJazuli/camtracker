@@ -32,7 +32,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from photobooth import STRIP_H, STRIP_W, _tulis_json, folder_acara, muat_pengaturan
+from photobooth import STRIP_H, STRIP_W, _tulis_json, folder_acara, muat_laptop, muat_pengaturan
 
 # ===================================================================
 #        UKURAN KERTAS & PRINTER (Canon PIXMA E410, kertas A4)
@@ -161,24 +161,7 @@ def catat_lembar(folder, catatan, path, nomor, printer):
 # ===================================================================
 #                    PRINTER (Windows, lewat pywin32)
 # ===================================================================
-# Pengaturan khusus laptop ini (beda tiap laptop, tidak ikut Git): laptop.json
-PENGATURAN_LAPTOP = {
-    "printer": "",  # nama printer persis seperti di Windows. Kosong = printer bawaan Windows
-}
-
-
-def muat_laptop(path="laptop.json"):
-    data = dict(PENGATURAN_LAPTOP)
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                data.update(json.load(fh))
-        except (OSError, ValueError) as e:
-            print(f"[!] laptop.json tidak bisa dibaca ({e}). Memakai printer bawaan Windows.")
-    else:
-        _tulis_json(path, PENGATURAN_LAPTOP)
-        print("[i] laptop.json dibuat. Isi nama printer di situ (lihat: python meja_cetak.py printer).")
-    return data
+# Nama printer diambil dari laptop.json (lihat muat_laptop di photobooth.py).
 
 
 def daftar_printer():
@@ -274,7 +257,7 @@ def main():
         print("Printer yang terpasang di laptop ini:")
         for p in semua:
             print(f"  - {p}" + ("   (bawaan Windows)" if p == bawaan else ""))
-        print(f'Printer yang dipakai sekarang: {muat_laptop()["printer"] or bawaan}')
+        print(f'Printer yang dipakai sekarang: {muat_laptop(acara)["printer"] or bawaan}')
         print('Untuk mengganti, salin namanya ke laptop.json, contoh:  "printer": "Canon E410 series"')
         return
     if not sesi:
@@ -309,7 +292,7 @@ def main():
         print(f"Gagal membuat lembar: {e}")
         return
 
-    printer = muat_laptop()["printer"]
+    printer = muat_laptop(acara)["printer"]
     pdf = os.path.abspath(path[:-4] + ".pdf") if "pdf" in (printer or "").lower() else None
     print(f"Mencetak {daftar_nomor(nomor)} ke printer {printer or '(bawaan Windows)'} ...")
     try:

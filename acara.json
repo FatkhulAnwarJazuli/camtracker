@@ -4,11 +4,6 @@
   "tema": "default",
   "link_drive": "",
   "folder_hasil": "hasil_foto",
-  "kamera_index": 0,
-  "resolusi": [
-    1920,
-    1080
-  ],
   "hitung_mundur": 8,
   "jumlah_foto": 3,
   "lama_review": 6,

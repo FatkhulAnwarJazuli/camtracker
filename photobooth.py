@@ -56,8 +56,6 @@ PENGATURAN_BAWAAN = {
     "tema": "default",
     "link_drive": "",
     "folder_hasil": "hasil_foto",
-    "kamera_index": 0,
-    "resolusi": [1920, 1080],
     "hitung_mundur": 8,
     "jumlah_foto": 3,
     "lama_review": 6,
@@ -80,6 +78,44 @@ def muat_pengaturan(path="acara.json"):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(PENGATURAN_BAWAAN, fh, indent=2, ensure_ascii=False)
         print("[i] acara.json dibuat. Ubah nama acara dll. di file itu, lalu jalankan ulang.")
+    return data
+
+
+# ===================================================================
+#            PENGATURAN KHUSUS LAPTOP INI  (laptop.json, tidak ikut Git)
+# ===================================================================
+# Beda tiap laptop (Axioo / laptop gaming), tidak berubah tiap acara.
+PENGATURAN_LAPTOP = {
+    "kamera_index": 0,          # 0 = kamera pertama. Kalau yang muncul kamera bawaan laptop, coba 1
+    "resolusi": [1920, 1080],
+    "printer": "",              # nama printer persis seperti di Windows. Kosong = printer bawaan Windows
+}
+KUNCI_PINDAHAN = ("kamera_index", "resolusi")  # dulu ada di acara.json
+
+
+def muat_laptop(acara=None, path="laptop.json"):
+    """Baca laptop.json. Kalau belum ada, dibuat (nilai kamera lama dari acara.json ikut dipindah).
+    Kalau ada kunci yang belum tertulis di file, ditambahkan supaya terlihat."""
+    data = dict(PENGATURAN_LAPTOP)
+    isi = {}
+    sudah_ada = os.path.exists(path)
+    if sudah_ada:
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                isi = json.load(fh)
+        except (OSError, ValueError) as e:
+            print(f"[!] laptop.json tidak bisa dibaca ({e}). Memakai pengaturan bawaan.")
+            return data  # jangan ditimpa: biar pemilik bisa memperbaiki isinya
+        if acara and any(k in acara for k in KUNCI_PINDAHAN):
+            print("[i] kamera_index / resolusi di acara.json TIDAK dipakai lagi. Atur di laptop.json.")
+    else:
+        isi = {k: acara[k] for k in KUNCI_PINDAHAN if acara and k in acara}
+        if isi:
+            print(f"[i] {', '.join(isi)} dipindah dari acara.json ke laptop.json.")
+    data.update(isi)
+    if set(data) - set(isi):
+        _tulis_json(path, data)
+        print(f"[i] laptop.json {'diperbarui' if sudah_ada else 'dibuat'}: {os.path.abspath(path)}")
     return data
 
 
@@ -1280,6 +1316,7 @@ class Photobooth:
 
 def main():
     acara = muat_pengaturan()
+    laptop = muat_laptop(acara)
     tema = Tema(acara["tema"])
     siapkan_suara()
 
@@ -1297,12 +1334,12 @@ def main():
         min_tracking_confidence=CONFIDENCE,
     )
 
-    cap = cv2.VideoCapture(int(acara["kamera_index"]), cv2.CAP_DSHOW)
+    cap = cv2.VideoCapture(int(laptop["kamera_index"]), cv2.CAP_DSHOW)
     cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(acara["resolusi"][0]))
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(acara["resolusi"][1]))
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(laptop["resolusi"][0]))
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(laptop["resolusi"][1]))
     if not cap.isOpened():
-        print("Kamera tidak terbaca! Cek kabel atau ganti kamera_index di acara.json.")
+        print("Kamera tidak terbaca! Cek kabel atau ganti kamera_index di laptop.json.")
         return
     print(__doc__)
     print(f"Acara      : {acara['nama_acara']}  |  tema: {tema.nama}")
